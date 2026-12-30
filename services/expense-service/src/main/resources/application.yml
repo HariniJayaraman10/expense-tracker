@@ -4,12 +4,11 @@ server:
 spring:
   application:
     name: expense-service
-
+  profiles:
+    active: local
   datasource:
-    url: jdbc:postgresql://localhost:5432/expense_db
-    username: platform_user
-    password: platform_password
     driver-class-name: org.postgresql.Driver
+
 
   jpa:
     hibernate:

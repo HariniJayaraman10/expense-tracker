@@ -93,4 +93,4 @@ A cloud-native microservices application for submitting, deduplicating, and appr
 
 Once a request clears IdempotencyFilter, it flows sequentially through ExpenseController → ExpenseService 
 → Neon Cloud PostgreSQL, and on the return trip IdempotencyFilter
- intercepts the 201 Created JSON response and caches it in Upstash Redis RAM for 24 hours.
+ intercepts the 201 Created JSON response and caches it in Upstash Redis RAM for 24 hours.  
