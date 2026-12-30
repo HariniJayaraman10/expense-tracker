@@ -1,4 +1,17 @@
-cat << 'EOF' >> README.md
+# Expense Approval Platform
+
+A cloud-native microservices application for submitting, deduplicating, and approving expenses—built with **Java 17**, **Spring Boot**, **Spring Cloud Gateway**, **Neon Cloud PostgreSQL**, and **Upstash Redis**.
+
+---
+
+## Live Demo & Deployment
+
+* **Live Application:** [Expense Approval Platform](https://onrender.com) *(replace with your exact Render app URL)*
+* **Architecture:** Microservices deployed on [Render](https://render.com "Render") (`api-gateway` + `expense-service`) backed by [Neon](https://neon.tech "Neon") Cloud PostgreSQL and [Upstash](https://upstash.com "Upstash") Redis (TLS).
+* **Key Features Tested Live:**
+    * Sub-millisecond duplicate request prevention via `Idempotency-Key` headers and Redis `SETNX` locks.
+    * Transactional persistence in Neon PostgreSQL with Flyway schema migrations.
+    * End-to-end expense submission and approval workflow through Spring Cloud Gateway.
 
 ---
 
@@ -23,14 +36,14 @@ cat << 'EOF' >> README.md
 ====================================================================================================
                      2. EDGE / API GATEWAY LAYER (Render Cloud Web Service #1)
 ====================================================================================================
-         │  (HTTPS TLS over Internet -> https://onrender.com)
+         │  (HTTPS TLS over Internet -> Render Edge)
          ▼
   ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
   │  api-gateway (Spring Cloud Gateway - Port 8080)                                              │
   │   • GET  /                   ──► StaticIndexConfig.java serves index.html                    │
   │   • POST /api/v1/expenses/** ──► Routes request + preserves "Idempotency-Key" header         │
   └──────────────────────────────────────────────────────────────────────────────────────────────┘
-         │  (Internal HTTPS / Private Network -> https://onrender.com)
+         │  (Internal HTTPS / Private Network)
          ▼
 ====================================================================================================
                  3. MICROSERVICE & IDEMPOTENCY LAYER (Render Cloud Web Service #2)
@@ -42,7 +55,7 @@ cat << 'EOF' >> README.md
   │   │                                                                                          │
   │   ├──► Connects to Upstash Cloud Redis (TLS / Port 6379)                                     │
   │   │     1. GET "idempotency:<key>"                                                           │
-  │   │        ├── [Cache HIT: Saved JSON exists] ──► Return 201 JSON (<1 ms, skips DB/Kafka!)   │
+  │   │        ├── [Cache HIT: Saved JSON exists] ──► Return 201 JSON (<1 ms, skips DB!)         │
   │   │        └── [Cache MISS] ──► SETNX "idempotency:<key>" = "IN_PROGRESS" (TTL: 30s)         │
   │   │              ├── [Lock Failed: Double-click] ──► Return 409 Conflict immediately         │
   │   │              └── [Lock Acquired] ──► Pass request down to Controller                     │
@@ -54,23 +67,22 @@ cat << 'EOF' >> README.md
   │  STEP C: ExpenseService.java (@Transactional)                                                │
   │   │   • Builds Expense entity (status = PENDING, generates UUID id)                          │
   │   │   • Calls expenseRepository.save(expense)                                                │
-  │   │   • Calls kafkaTemplate.send("expense-events", eventPayload)                             │
   │   │                                                                                          │
   │  STEP D: IdempotencyFilter.java (Post-Controller Response Capture)                           │
   │       • Captures HTTP 201 JSON response via ContentCachingResponseWrapper                    │
   │       • Saves in Upstash Redis: SETEX "idempotency:<key>" <24h TTL> <201 JSON>               │
   └──────────────────────────────────────────────────────────────────────────────────────────────┘
-         │                                                      │
-         ▼                                                      ▼
+         │
+         ▼
 ====================================================================================================
-                           4. CLOUD DATA & EVENT STREAMING LAYER
+                                      4. CLOUD DATA LAYER
 ====================================================================================================
-  ┌────────────────────────────────────────────┐   ┌────────────────────────────────────────────┐
-  │  Neon Cloud PostgreSQL 16 (SSL)            │   │  Upstash / Confluent Cloud Kafka (SASL_SSL)│
-  │   • Table: expenses                        │   │   • Topic: expense-events                  │
-  │   • Persists durable expense row           │   │   • Streams ExpenseCreated / Approved events │
-  │   • Queried by GET /api/v1/expenses        │   │   • Ready for Audit / Email / Analytics    │
-  └────────────────────────────────────────────┘   └────────────────────────────────────────────┘
+  ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
+  │  Neon Cloud PostgreSQL 16 (SSL)                                                              │
+  │   • Table: expenses (managed via Flyway migrations)                                          │
+  │   • Persists durable expense rows and approval status updates (PENDING / APPROVED / REJECTED)│
+  │   • Queried by GET /api/v1/expenses                                                          │
+  └──────────────────────────────────────────────────────────────────────────────────────────────┘
          │
          ▼
 ====================================================================================================
@@ -79,7 +91,6 @@ cat << 'EOF' >> README.md
   [ HTTP 201 Created + JSON ] ──► Browser displays green confirmation banner
                               ──► Browser calls GET /api/v1/expenses & updates Approval Queue table
 
-
 Once a request clears IdempotencyFilter, it flows sequentially through ExpenseController → ExpenseService 
-→ PostgreSQL + Apache Kafka, and on the return trip IdempotencyFilter intercepts the 201 Created JSON 
-response and caches it in Redis RAM for 24 hours.
+→ Neon Cloud PostgreSQL, and on the return trip IdempotencyFilter
+ intercepts the 201 Created JSON response and caches it in Upstash Redis RAM for 24 hours.
